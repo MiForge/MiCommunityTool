@@ -17,7 +17,7 @@ classifiers = [
 requires-python = ">=3.7"
 
 dependencies = [
-    "migate >= 1.1.5",
+    "migate >= 1.2.0",
     "requests",
     "ntplib",
     "pytz",
