@@ -1,5 +1,5 @@
 [project]
-version = "1.6.0"
+version = "1.6.1"
 name = "micommunity"
 description = "for Interacting with the Mi Community"
 readme = "README.md"
