@@ -1,3 +1,4 @@
+import math
 import os
 import shutil
 import subprocess
@@ -7,10 +8,13 @@ from queue import Empty, Queue
 from statistics import median
 from datetime import datetime, timedelta, timezone
 
+from requests import exceptions as http_errors
+
 from ..config import APPLY_URL, STATE_URL
 from ..headers import get_headers
 from ..parsers import apply, state
 
+STATUS_ATTEMPTS = 3
 NTP_TIMEOUT = 3
 WARMUP_SECONDS = 10
 NTP_HOSTS = (
@@ -42,12 +46,24 @@ def acquire_termux_wakelock():
             pass
 
 
-def retry(fn):
-    while True:
+def read_status(session, headers):
+    # Only the read-only request is safe to retry on a network failure.
+    for attempt in range(STATUS_ATTEMPTS):
         try:
-            return fn()
-        except Exception:
-            pass
+            response = session.get(STATE_URL, headers=headers, timeout=15)
+            break
+        except (http_errors.ConnectionError, http_errors.Timeout, TimeoutError):
+            if attempt + 1 == STATUS_ATTEMPTS:
+                raise
+            time.sleep(2 ** attempt)
+    return state(response)
+
+
+def warm_up(session, headers):
+    try:
+        session.get(STATE_URL, headers=headers, timeout=15)
+    except (http_errors.RequestException, TimeoutError):
+        pass
 
 
 def select_offset(samples, refresh=False):
@@ -74,6 +90,14 @@ def get_ntp(refresh=False):
     def probe(host):
         try:
             resp = ntplib.NTPClient().request(host, version=3, timeout=2)
+            # Ignore unsynchronized servers and stratum-zero control replies.
+            if not (
+                resp.mode == 4 and resp.leap in (0, 1, 2)
+                and 1 <= resp.stratum <= 15
+                and resp.recv_timestamp and resp.tx_timestamp
+                and math.isfinite(resp.offset) and math.isfinite(resp.delay)
+            ):
+                resp = None
         except Exception:
             resp = None
         results.put((host, resp))
@@ -139,6 +163,9 @@ def main(silent=False):
     acquire_termux_wakelock()
     try:
         get_headers(silent=silent)
+    except (http_errors.RequestException, TimeoutError):
+        print("Could not reach the login service.")
+        return 1
     except RuntimeError as exc:
         print(exc)
         return 1
@@ -152,24 +179,37 @@ def main(silent=False):
     delay = ms / 1000.0
     print(f"\n[Delay]  {delay} s\n")
 
+    last_target = None
     while True:
-
         session = requests.Session()
-        headers = retry(lambda: get_headers(silent=True))
+        try:
+            headers = get_headers(silent=True)
+        except (http_errors.RequestException, TimeoutError, RuntimeError):
+            print("Could not refresh login. No application sent this round.")
+            return 1
+        try:
+            status = read_status(session, headers)
+        except (http_errors.RequestException, TimeoutError, ValueError, TypeError, AttributeError):
+            print("Could not read application status. No application sent this round.")
+            return 1
 
-        status = retry(lambda: state(session.get(STATE_URL, headers=headers, timeout=15)))
         print(status.get('message'))
         if status.get('code') == 1:
             return
+        if status.get('code') == -1:
+            return 1
 
         offset = get_ntp()
         if offset is None:
-            print("[NTP] No servers responded. Check your connection and try again.")
+            print("[NTP] No usable time samples. Check your connection and try again.")
             return 1
         beijing_tz = pytz.timezone("Asia/Shanghai")
         beijing_time, mono_ref = anchor(offset, beijing_tz)
 
         target = next_target(beijing_time, delay)
+        # A fast reply can start the next cycle before the same midnight.
+        if last_target is not None and target <= last_target:
+            target = last_target + timedelta(days=1)
 
         print(f"\n\n[Target]: {target.strftime('%H:%M:%S.%f')} (GMT+8)")
 
@@ -195,7 +235,7 @@ def main(silent=False):
                 continue
             if not warmed and diff <= WARMUP_SECONDS:
                 threading.Thread(
-                    target=lambda: session.get(STATE_URL, headers=headers, timeout=15),
+                    target=warm_up, args=(session, headers),
                     daemon=True
                 ).start()
                 warmed = True
@@ -206,20 +246,36 @@ def main(silent=False):
             else:
                 time.sleep(0.0001)
 
-        def post_application():
-            sent_mono = time.monotonic()
+        # A timeout may occur after the server accepted the application.
+        sent_mono = time.monotonic()
+        try:
             response = session.post(
-                APPLY_URL, headers=headers, json={"is_retry": True}, timeout=15
+                APPLY_URL, headers=headers, json={"is_retry": True},
+                timeout=15, allow_redirects=False,
             )
-            return sent_mono, response
-
-        sent_mono, response = retry(post_application)
+        except (http_errors.RequestException, TimeoutError):
+            print("Application outcome unknown. Check your status before trying again.")
+            return 1
+        last_target = target
 
         send_time = beijing_time + timedelta(seconds=sent_mono - mono_ref)
         print(f"[Target Sent At]: {send_time.strftime('%H:%M:%S.%f')} (GMT+8)")
 
-        server_time = server_time_from_ts(response.json().get('ts'), beijing_tz)
+        try:
+            payload = response.json()
+            if not isinstance(payload, dict) or 'code' not in payload:
+                raise ValueError("Missing response code")
+            result = apply(response)
+        except (ValueError, TypeError, AttributeError):
+            print("Invalid application response. Check your status before trying again.")
+            return 1
+
+        server_time = server_time_from_ts(payload.get('ts'), beijing_tz)
         if server_time is not None:
             print(f"[Server response At]: {format_server_time(server_time)} (GMT+8)\n\n")
 
-        print(apply(response).get('message'))
+        print(result.get('message'))
+        if result.get('code') == 1:
+            return
+        if result.get('code') == -1:
+            return 1
