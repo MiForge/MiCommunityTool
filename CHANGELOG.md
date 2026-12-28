@@ -1,0 +1,9 @@
+### Version 1.6.0:
+- miapply is now part of micommunity.
+- Added mibeta for Xiaomi Community Beta testing.
+- Added the micommunity command to choose between miapply and mibeta.
+- The beta testing client is now part of the library.
+- Fixed a crash on an unknown apply_result.
+
+### Version 1.5.4:
+- The repository has been restructured as a Python library. The script apply.py is provided as an example.

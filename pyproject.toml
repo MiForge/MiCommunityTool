@@ -1,11 +1,12 @@
 [project]
-version = "1.5.4"
+version = "1.6.0"
 name = "micommunity"
 description = "for Interacting with the Mi Community"
+readme = "README.md"
 authors = [{name = "offici5l"}]
 license = "MIT"
 
-keywords = ["xiaomi", "micommunity", "MiCommunityTool", "bootloader", "unlock", "MIUI", "HyperOS"]
+keywords = ["xiaomi", "micommunity", "MiCommunityTool", "bootloader", "unlock", "beta", "MIUI", "HyperOS"]
 
 classifiers = [
     "Development Status :: 5 - Production/Stable",
@@ -16,8 +17,16 @@ classifiers = [
 requires-python = ">=3.7"
 
 dependencies = [
-    "migate >= 1.1.5"
+    "migate >= 1.1.5",
+    "requests",
+    "ntplib",
+    "pytz",
 ]
+
+[project.scripts]
+micommunity = "micommunity.cli:main"
+miapply = "micommunity.miapply:main"
+mibeta = "micommunity.mibeta.cli:main"
 
 [project.urls]
 Repository = "https://github.com/MiForge/MiCommunityTool"

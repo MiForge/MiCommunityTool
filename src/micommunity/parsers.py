@@ -90,3 +90,5 @@ def apply(response):
     elif apply_result == 7:
         message = "Please try again later"
         return {"code": 6, "message": message}
+
+    return {"code": -1, "message": f"Unknown apply_result: {apply_result}"}

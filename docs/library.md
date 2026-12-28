@@ -1,24 +1,6 @@
-<div align="center">
+# Library
 
----
-
-[![Version](https://img.shields.io/pypi/v/micommunity?label=Version&labelColor=black&color=brightgreen)](https://pypi.org/project/micommunity/)
-[![Changelog](https://img.shields.io/badge/Changelog-blue?style=flat&logoColor=white)](CHANGELOG.md)
-
----
-
-</div>
-
-
-## Library
-
-### Install
-
-```
-pip install micommunity
-```
-
-### get_headers
+## get_headers
 
 Handles login and returns the headers required for all requests.
 
@@ -34,7 +16,7 @@ To skip the "already logged in" prompt:
 headers = get_headers(silent=True)
 ```
 
-### info
+## info
 
 ```python
 import requests
@@ -44,7 +26,7 @@ response = requests.get(INFO_URL, headers=headers)
 result = info(response)
 ```
 
-### state
+## state
 
 ```python
 import requests
@@ -54,7 +36,7 @@ response = requests.get(STATE_URL, headers=headers)
 result = state(response)
 ```
 
-### apply
+## apply
 
 ```python
 import requests
@@ -66,10 +48,10 @@ result = apply(response)
 
 ---
 
-### result return {"code": *, "message": *}
+## result return {"code": *, "message": *}
 
 
-# state 
+### state
 
 | result['code'] | result['message'] |
 |---|---|
@@ -81,7 +63,7 @@ result = apply(response)
 
 ---
 
-# apply 
+### apply
 
 | result['code'] | result['message'] |
 |---|---|
@@ -95,11 +77,31 @@ result = apply(response)
 
 ---
 
-# info 
+### info
 
 | result['code'] | result['message'] |
 |---|---|
 | -1 | API Error |
 | 0 | Success (returns data directly) |
 
+---
 
+## Beta testing
+
+```python
+from micommunity import BetaTestingClient, get_mi_account
+
+client = BetaTestingClient()
+programs = client.programs("spinel_global", get_mi_account())
+```
+
+| Method | Description |
+|---|---|
+| `config()` | FAQ text and link |
+| `programs(mod_device, mi_account)` | Recruiting and joined programs |
+| `detail(test_id)` | Program details |
+| `questionnaire_score(test_id, mi_account)` | Your score |
+| `apply(test_id, mi_account, questionnaire_score)` | Apply to a program |
+| `cancel(test_id, mi_account)` | Cancel an application or exit |
+
+Errors raise `BetaTestingError`.

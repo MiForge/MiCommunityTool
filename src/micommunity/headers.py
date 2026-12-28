@@ -2,13 +2,14 @@ import re, json
 from migate import get_passtoken, get_service
 from urllib.request import urlopen
 
+from .config import PLAY_STORE_URL, SID, USER_AGENT
+
 VERSION_NAME = None
 VERSION_CODE = None
 
 def get_version():
     try:
-        url = "https://play.google.com/store/apps/details?id=com.mi.global.bbs&hl=en&gl=us"
-        dom = urlopen(url).read().decode("UTF-8")
+        dom = urlopen(PLAY_STORE_URL).read().decode("UTF-8")
 
         for match in re.finditer(r"AF_initDataCallback[\s\S]*?</script", dom):
             if re.search(r"(ds:5)'", match.group()):
@@ -25,27 +26,25 @@ def get_version():
 
 
 def get_headers(silent=False):
-    sid = '18n_bbs_global'
-    params = {"sid": sid}
+    params = {"sid": SID}
     
-    if silent:
-        passToken = get_passtoken(params, silent=True)
-    else:
-        passToken = get_passtoken(params)
+    passToken = get_passtoken(params, silent=silent)
 
-    service = get_service(passToken, params)
+    service = get_service(passToken, params) if passToken else None
+    if not service:
+        raise RuntimeError(
+            "Xiaomi login failed. Check your connection, or run miapply and choose 2 to log out"
+        )
     token = service['cookies']['new_bbs_serviceToken']
     device_id = service['servicedata']['deviceId']
 
     global VERSION_NAME, VERSION_CODE
     
     if VERSION_NAME is None or VERSION_CODE is None:
-        print("\nFetching latest version...")
         VERSION_NAME, VERSION_CODE = get_version()
-        print(f"\nversion: '{VERSION_NAME}'")
 
     headers = {
-        'User-Agent': "okhttp/4.12.0",
+        'User-Agent': USER_AGENT,
         'Accept': "application/json",
         'Accept-Encoding': "gzip",
         'content-type': "application/json; charset=utf-8",

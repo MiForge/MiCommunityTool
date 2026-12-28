@@ -8,14 +8,32 @@
 
 ---
 
-- [Apply](./miapply/README.md) A cli that automatically submits the Xiaomi bootloader unlock permission request
-- [Library](./micommunity/README.md) A Python library for interacting with Mi Community APIs.
+## Install
+
+```bash
+pip install micommunity
+```
+
+| Command | Description |
+|---|---|
+| `micommunity` | Menu to choose a tool |
+| `miapply` | Automatically submits the bootloader unlock permission request |
+| `mibeta` | Xiaomi Community Beta testing |
+
+## Docs
+
+- [miapply](https://github.com/MiForge/MiCommunityTool/blob/main/docs/miapply.md)
+- [mibeta](https://github.com/MiForge/MiCommunityTool/blob/main/docs/mibeta.md)
+- [Library](https://github.com/MiForge/MiCommunityTool/blob/main/docs/library.md)
+
+## Disclaimer
+
+Unofficial project, not affiliated with Xiaomi. Use at your own risk.
 
 ---
 
-
 <div align="center">
 
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/MiForge/MiCommunityTool/blob/main/LICENSE)
 
 </div>
