@@ -3,12 +3,16 @@ import shutil
 import subprocess
 import time, threading, ntplib, pytz, requests
 
+from queue import Empty, Queue
+from statistics import median
 from datetime import datetime, timedelta, timezone
 
 from ..config import APPLY_URL, STATE_URL
 from ..headers import get_headers
 from ..parsers import apply, state
 
+NTP_TIMEOUT = 3
+WARMUP_SECONDS = 10
 NTP_HOSTS = (
     "time.cloudflare.com",
     "time.google.com",
@@ -46,29 +50,48 @@ def retry(fn):
             pass
 
 
-def get_ntp():
-    while True:
-        samples = []
-        for host in NTP_HOSTS:
-            try:
-                resp = ntplib.NTPClient().request(host, version=3, timeout=2)
-                samples.append((host, resp))
-            except Exception:
-                pass
-        if not samples:
-            time.sleep(1)
-            continue
+def select_offset(samples, refresh=False):
+    if not samples:
+        return None
 
-        offsets = sorted(resp.offset for _, resp in samples)
-        mid = len(offsets) // 2
-        median = offsets[mid] if len(offsets) % 2 else (
-            offsets[mid - 1] + offsets[mid]
-        ) / 2
+    center = median(resp.offset for _, resp in samples)
+    near = [item for item in samples if abs(item[1].offset - center) <= 0.020]
+    if len(near) <= len(samples) // 2 or len(samples) == 1:
+        if refresh:
+            return None
+        if len(samples) > 1:
+            print(f"[NTP] No majority, using median offset={center * 1000:.1f}ms")
+            return center
 
-        # Prefer the lowest-RTT sample among servers that agree with the
-        # median offset, so a single server with a skewed clock is ignored.
-        near = [item for item in samples if abs(item[1].offset - median) <= 0.02]
-        return min(near or samples, key=lambda item: item[1].delay)
+    host, resp = min(near, key=lambda item: item[1].delay)
+    print(f"[NTP] {host} delay={resp.delay * 1000:.1f}ms offset={resp.offset * 1000:.1f}ms")
+    return resp.offset
+
+
+def get_ntp(refresh=False):
+    results = Queue()
+
+    def probe(host):
+        try:
+            resp = ntplib.NTPClient().request(host, version=3, timeout=2)
+        except Exception:
+            resp = None
+        results.put((host, resp))
+
+    # A socket timeout alone does not bound DNS resolution.
+    deadline = time.monotonic() + NTP_TIMEOUT
+    for host in NTP_HOSTS:
+        threading.Thread(target=probe, args=(host,), daemon=True).start()
+
+    samples = []
+    for _ in NTP_HOSTS:
+        try:
+            host, resp = results.get(timeout=max(0, deadline - time.monotonic()))
+        except Empty:
+            break
+        if resp is not None:
+            samples.append((host, resp))
+    return select_offset(samples, refresh)
 
 
 def anchor(ntp_offset, beijing_tz):
@@ -84,6 +107,33 @@ def next_target(beijing_now, delay):
     return (beijing_now + timedelta(days=1)).replace(
         hour=0, minute=0, second=0, microsecond=0
     ) - timedelta(seconds=delay)
+
+
+def server_time_from_ts(server_ts, beijing_tz):
+    if isinstance(server_ts, int):
+        if abs(server_ts) >= 100_000_000_000:
+            seconds, millis = divmod(server_ts, 1000)
+        else:
+            seconds, millis = server_ts, 0
+        server_time = datetime.fromtimestamp(seconds, timezone.utc).replace(
+            microsecond=millis * 1000
+        )
+    else:
+        ts = float(server_ts)
+        if abs(ts) >= 1e11:
+            ts /= 1000.0
+        server_time = datetime.fromtimestamp(ts, timezone.utc)
+    return server_time.astimezone(beijing_tz)
+
+
+def format_server_time(server_time):
+    base = server_time.strftime('%H:%M:%S')
+    microsecond = server_time.microsecond
+    if not microsecond:
+        return base
+    if microsecond % 1000 == 0:
+        return f"{base}.{microsecond // 1000:03d}"
+    return server_time.strftime('%H:%M:%S.%f')
 
 
 def main(silent=False):
@@ -113,11 +163,12 @@ def main(silent=False):
         if status.get('code') == 1:
             return
 
-        ntp_host, ntp_resp = get_ntp()
-        print(f"[NTP] {ntp_host} delay={ntp_resp.delay * 1000:.1f}ms offset={ntp_resp.offset * 1000:.1f}ms")
+        offset = get_ntp()
+        if offset is None:
+            print("[NTP] No servers responded. Check your connection and try again.")
+            return 1
         beijing_tz = pytz.timezone("Asia/Shanghai")
-        beijing_time, mono_ref = anchor(ntp_resp.offset, beijing_tz)
-        ntp_anchor_mono = mono_ref
+        beijing_time, mono_ref = anchor(offset, beijing_tz)
 
         target = next_target(beijing_time, delay)
 
@@ -126,19 +177,24 @@ def main(silent=False):
         warmed = False
         resynced = False
         while True:
-            now  = beijing_time + timedelta(seconds=time.monotonic() - mono_ref)
+            now = beijing_time + timedelta(seconds=time.monotonic() - mono_ref)
             diff = (target - now).total_seconds()
             if diff <= 0:
                 break
-            if not resynced and diff <= 60 and time.monotonic() - ntp_anchor_mono > 120:
-                ntp_host, ntp_resp = get_ntp()
-                print(f"[NTP resync] {ntp_host} delay={ntp_resp.delay * 1000:.1f}ms offset={ntp_resp.offset * 1000:.1f}ms")
-                beijing_time, mono_ref = anchor(ntp_resp.offset, beijing_tz)
-                ntp_anchor_mono = mono_ref
-                target = next_target(beijing_time, delay)
+            if (
+                not resynced
+                and WARMUP_SECONDS + NTP_TIMEOUT < diff <= 60
+                and time.monotonic() - mono_ref > 120
+            ):
                 resynced = True
+                offset = get_ntp(refresh=True)
+                if offset is None:
+                    print("[NTP] Resync unavailable or inconclusive, keeping previous anchor.")
+                else:
+                    # Only correct the clock. Recomputing target could skip a day.
+                    beijing_time, mono_ref = anchor(offset, beijing_tz)
                 continue
-            if not warmed and diff <= 10:
+            if not warmed and diff <= WARMUP_SECONDS:
                 threading.Thread(
                     target=lambda: session.get(STATE_URL, headers=headers, timeout=15),
                     daemon=True
@@ -151,15 +207,15 @@ def main(silent=False):
             else:
                 time.sleep(0.0001)
 
-        send_time = beijing_time + timedelta(seconds=time.monotonic() - mono_ref)
-
-        print(f"[Target Sent At]: {send_time.strftime('%H:%M:%S.%f')} (GMT+8)")
-
+        sent_mono = time.monotonic()
         response = retry(lambda: session.post(APPLY_URL, headers=headers, json={"is_retry": True}, timeout=15))
+
+        send_time = beijing_time + timedelta(seconds=sent_mono - mono_ref)
+        print(f"[Target Sent At]: {send_time.strftime('%H:%M:%S.%f')} (GMT+8)")
 
         server_ts = response.json().get('ts', 0)
         if server_ts:
-            server_time = datetime.fromtimestamp(server_ts, timezone.utc).astimezone(beijing_tz)
-            print(f"[Server response At]: {server_time.strftime('%H:%M:%S')} (GMT+8)\n\n")
+            server_time = server_time_from_ts(server_ts, beijing_tz)
+            print(f"[Server response At]: {format_server_time(server_time)} (GMT+8)\n\n")
 
         print(apply(response).get('message'))
