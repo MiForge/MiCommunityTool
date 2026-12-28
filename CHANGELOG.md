@@ -1,3 +1,7 @@
+### Version 1.6.2:
+- Improved miapply NTP timing and prevented duplicate unlock submissions, details in #16
+- Fixed miapply stopping after failures instead of continuing on later nights, details in #17
+
 ### Version 1.6.1:
 - Improved miapply timing accuracy with NTP offset, multiple NTP servers, and resync before midnight, details in #15
 

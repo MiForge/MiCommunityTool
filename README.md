@@ -14,11 +14,12 @@
 pip install micommunity
 ```
 
+
 | Command | Description |
 |---|---|
 | `micommunity` | Menu to choose a tool |
-| `miapply` | Automatically submits the bootloader unlock permission request |
-| `mibeta` | Xiaomi Community Beta testing |
+| `miapply` | Automatically submits the bootloader unlock permission request (global) |
+| `mibeta` | Xiaomi Community Beta testing (global) |
 
 ## Docs
 
