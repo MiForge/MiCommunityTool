@@ -189,23 +189,35 @@ def main(silent=False):
             headers = get_headers(silent=True)
         except (http_errors.RequestException, TimeoutError, RuntimeError):
             print("Could not refresh login. No application sent this round.")
-            return 1
+            if last_target is None:
+                return 1
+            time.sleep(60)
+            continue
         try:
             status = read_status(session, headers)
         except (http_errors.RequestException, TimeoutError, ValueError, TypeError, AttributeError):
             print("Could not read application status. No application sent this round.")
-            return 1
+            if last_target is None:
+                return 1
+            time.sleep(60)
+            continue
 
         print(status.get('message'))
         if status.get('code') == 1:
             return
+        if status.get('code') == -1 and last_target is not None:
+            time.sleep(60)
+            continue
         if status.get('code') != 2:
             return 1
 
         offset = get_ntp()
         if offset is None:
             print("[NTP] No usable time samples. Check your connection and try again.")
-            return 1
+            if last_target is None:
+                return 1
+            time.sleep(60)
+            continue
         beijing_tz = pytz.timezone("Asia/Shanghai")
         beijing_time, mono_ref = anchor(offset, beijing_tz)
 
@@ -288,5 +300,3 @@ def main(silent=False):
         print(result.get('message'))
         if result.get('code') == 1:
             return
-        if result.get('code') == -1:
-            return 1
