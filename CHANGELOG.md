@@ -1,3 +1,6 @@
+### Version 1.6.1:
+- Improved miapply timing accuracy with NTP offset, multiple NTP servers, and resync before midnight, details in #15
+
 ### Version 1.6.0:
 - Added mibeta for Xiaomi Community Beta testing.
 - Added the micommunity command to choose between miapply and mibeta.
