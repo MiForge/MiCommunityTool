@@ -110,20 +110,19 @@ def next_target(beijing_now, delay):
 
 
 def server_time_from_ts(server_ts, beijing_tz):
-    if isinstance(server_ts, int):
-        if abs(server_ts) >= 100_000_000_000:
-            seconds, millis = divmod(server_ts, 1000)
-        else:
-            seconds, millis = server_ts, 0
-        server_time = datetime.fromtimestamp(seconds, timezone.utc).replace(
-            microsecond=millis * 1000
-        )
-    else:
+    """Ignore unusable optional timestamps so the application result still prints."""
+    if server_ts is None or isinstance(server_ts, bool):
+        return None
+    try:
         ts = float(server_ts)
+        if not ts:
+            return None
+        # Contemporary Unix timestamps in milliseconds have 13 digits.
         if abs(ts) >= 1e11:
-            ts /= 1000.0
-        server_time = datetime.fromtimestamp(ts, timezone.utc)
-    return server_time.astimezone(beijing_tz)
+            ts /= 1000
+        return datetime.fromtimestamp(ts, timezone.utc).astimezone(beijing_tz)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
 
 
 def format_server_time(server_time):
@@ -207,15 +206,20 @@ def main(silent=False):
             else:
                 time.sleep(0.0001)
 
-        sent_mono = time.monotonic()
-        response = retry(lambda: session.post(APPLY_URL, headers=headers, json={"is_retry": True}, timeout=15))
+        def post_application():
+            sent_mono = time.monotonic()
+            response = session.post(
+                APPLY_URL, headers=headers, json={"is_retry": True}, timeout=15
+            )
+            return sent_mono, response
+
+        sent_mono, response = retry(post_application)
 
         send_time = beijing_time + timedelta(seconds=sent_mono - mono_ref)
         print(f"[Target Sent At]: {send_time.strftime('%H:%M:%S.%f')} (GMT+8)")
 
-        server_ts = response.json().get('ts', 0)
-        if server_ts:
-            server_time = server_time_from_ts(server_ts, beijing_tz)
+        server_time = server_time_from_ts(response.json().get('ts'), beijing_tz)
+        if server_time is not None:
             print(f"[Server response At]: {format_server_time(server_time)} (GMT+8)\n\n")
 
         print(apply(response).get('message'))
