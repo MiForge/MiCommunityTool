@@ -46,8 +46,13 @@ class TimingTests(unittest.TestCase):
         with patch.object(cli.ntplib.NTPClient, 'request') as request:
             request.side_effect = invalid + [sample(mode=3)]
             self.assertIsNone(cli.get_ntp())
+            request.side_effect = [sample(delay=-0.1), sample(delay=10),
+                                   sample(recv_timestamp=3), sample(tx_timestamp=float('inf'))]
+            self.assertIsNone(cli.get_ntp())
             request.side_effect = invalid + [sample(offset=0.1)]
-            self.assertEqual(cli.get_ntp(), 0.1)
+            with patch('sys.stdout', new_callable=StringIO) as output:
+                self.assertEqual(cli.get_ntp(), 0.1)
+            self.assertIn('Only one valid source', output.getvalue())
             request.side_effect = invalid + [sample(offset=0.1)]
             self.assertIsNone(cli.get_ntp(refresh=True))
 
@@ -128,3 +133,41 @@ class ApplicationTests(unittest.TestCase):
         cli.main()
         self.assertEqual(self.session.get.call_count, 2)
         self.session.post.assert_called_once()
+
+    def test_only_explicitly_eligible_status_can_submit(self):
+        for code in (1, 3, 4, -1, None, 99):
+            with self.subTest(code=code), patch.object(cli, 'state', return_value={'code': code}):
+                self.assertEqual(cli.main(), None if code == 1 else 1)
+        self.anchor.assert_not_called()
+        self.session.post.assert_not_called()
+
+    def test_missed_initial_target_waits_until_next_night(self):
+        start = self.start + timedelta(milliseconds=800)
+        self.anchor.return_value = (start, 0)
+        self.clock.monotonic.side_effect = [0, 86399.7, 86399.7]
+        cli.main()
+        self.clock.sleep.assert_called_once_with(30)
+        self.assertIn('2026-01-02 23:59:59.500000', self.output.getvalue())
+        self.session.post.assert_called_once()
+
+    def test_late_wakeup_does_not_skip_the_day(self):
+        self.clock.monotonic.side_effect = [0.499, 0.502, 0.502]
+        cli.main()
+        self.clock.sleep.assert_called_once_with(0.0001)
+        self.session.post.assert_called_once()
+
+    def test_warmup_session_is_used_only_after_get_finishes(self):
+        for busy in (True, False):
+            with self.subTest(busy=busy), patch.object(cli.threading, 'Thread') as thread:
+                warm = Mock()
+                warm.post.return_value = self.response
+                self.session.post.reset_mock()
+                cli.requests.Session.side_effect = [self.session, warm]
+                thread.return_value.is_alive.return_value = busy
+                self.anchor.return_value = (self.start - timedelta(seconds=5), 0)
+                self.clock.monotonic.side_effect = [0, 5.5, 5.5]
+                cli.main()
+                self.assertIs(thread.call_args[1]['args'][0], warm)
+                thread.return_value.join.assert_not_called()
+                self.assertEqual(self.session.post.call_count, int(busy))
+                self.assertEqual(warm.post.call_count, int(not busy))

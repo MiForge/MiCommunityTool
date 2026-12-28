@@ -61,7 +61,7 @@ def read_status(session, headers):
 
 def warm_up(session, headers):
     try:
-        session.get(STATE_URL, headers=headers, timeout=15)
+        session.get(STATE_URL, headers=headers, timeout=3)
     except (http_errors.RequestException, TimeoutError):
         pass
 
@@ -69,6 +69,9 @@ def warm_up(session, headers):
 def select_offset(samples, refresh=False):
     if not samples:
         return None
+
+    if len(samples) == 1:
+        print("[NTP] Only one valid source. Cannot cross-check the clock.")
 
     center = median(resp.offset for _, resp in samples)
     near = [item for item in samples if abs(item[1].offset - center) <= 0.020]
@@ -94,8 +97,8 @@ def get_ntp(refresh=False):
             if not (
                 resp.mode == 4 and resp.leap in (0, 1, 2)
                 and 1 <= resp.stratum <= 15
-                and resp.recv_timestamp and resp.tx_timestamp
-                and math.isfinite(resp.offset) and math.isfinite(resp.delay)
+                and 0 < resp.recv_timestamp <= resp.tx_timestamp < math.inf
+                and math.isfinite(resp.offset) and 0 <= resp.delay <= NTP_TIMEOUT
             ):
                 resp = None
         except Exception:
@@ -196,7 +199,7 @@ def main(silent=False):
         print(status.get('message'))
         if status.get('code') == 1:
             return
-        if status.get('code') == -1:
+        if status.get('code') != 2:
             return 1
 
         offset = get_ntp()
@@ -207,13 +210,17 @@ def main(silent=False):
         beijing_time, mono_ref = anchor(offset, beijing_tz)
 
         target = next_target(beijing_time, delay)
+        # Roll forward only at initial scheduling, never on a late wake-up.
+        if target < beijing_time:
+            print("[Target] Scheduled time has passed. Waiting for the next night.")
+            target += timedelta(days=1)
         # A fast reply can start the next cycle before the same midnight.
         if last_target is not None and target <= last_target:
             target = last_target + timedelta(days=1)
 
-        print(f"\n\n[Target]: {target.strftime('%H:%M:%S.%f')} (GMT+8)")
+        print(f"\n\n[Target]: {target.strftime('%Y-%m-%d %H:%M:%S.%f')} (GMT+8)")
 
-        warmed = False
+        warm_thread = None
         resynced = False
         while True:
             now = beijing_time + timedelta(seconds=time.monotonic() - mono_ref)
@@ -233,18 +240,22 @@ def main(silent=False):
                     # Only correct the clock. Recomputing target could skip a day.
                     beijing_time, mono_ref = anchor(offset, beijing_tz)
                 continue
-            if not warmed and diff <= WARMUP_SECONDS:
-                threading.Thread(
-                    target=warm_up, args=(session, headers),
-                    daemon=True
-                ).start()
-                warmed = True
+            if warm_thread is None and 1 < diff <= WARMUP_SECONDS:
+                warm_session = requests.Session()
+                warm_thread = threading.Thread(
+                    target=warm_up, args=(warm_session, headers), daemon=True
+                )
+                warm_thread.start()
             if diff > 5:
                 time.sleep(min(diff - 5, 30))
             elif diff > 1:
                 time.sleep(0.05)
             else:
                 time.sleep(0.0001)
+
+        # Never block dispatch on a slow GET or share a session still in use.
+        if warm_thread is not None and not warm_thread.is_alive():
+            session = warm_session
 
         # A timeout may occur after the server accepted the application.
         sent_mono = time.monotonic()
