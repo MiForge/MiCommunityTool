@@ -4,6 +4,13 @@
   <img src="https://img.shields.io/badge/MiCommunityTool-%23FF6900?style=flat&logo=xiaomi&logoColor=white" alt="MiCommunityTool" width="200"/>
 </a>
 
+---
+
+[![Version](https://img.shields.io/pypi/v/micommunity?label=Version&labelColor=black&color=brightgreen)](https://pypi.org/project/micommunity/)
+[![Python](https://img.shields.io/pypi/pyversions/micommunity?label=Python&labelColor=black)](https://pypi.org/project/micommunity/)
+[![Changelog](https://img.shields.io/badge/Changelog-blue?style=flat&logoColor=white)](CHANGELOG.md)
+[![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
+
 </div>
 
 ---
@@ -14,6 +21,7 @@
 pip install micommunity
 ```
 
+See the [Installation Guide](INSTALL.md) for detailed instructions.
 
 | Command | Description |
 |---|---|
@@ -26,15 +34,4 @@ pip install micommunity
 - [miapply](https://github.com/MiForge/MiCommunityTool/blob/main/docs/miapply.md)
 - [mibeta](https://github.com/MiForge/MiCommunityTool/blob/main/docs/mibeta.md)
 - [Library](https://github.com/MiForge/MiCommunityTool/blob/main/docs/library.md)
-
-## Disclaimer
-
-Unofficial project, not affiliated with Xiaomi. Use at your own risk.
-
----
-
-<div align="center">
-
-[![License](https://img.shields.io/badge/License-MIT-green.svg)](https://github.com/MiForge/MiCommunityTool/blob/main/LICENSE)
-
-</div>
+- [FAQ & Troubleshooting](FAQ.md)
