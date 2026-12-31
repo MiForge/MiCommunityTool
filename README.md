@@ -7,7 +7,6 @@
 ---
 
 [![Version](https://img.shields.io/pypi/v/micommunity?label=Version&labelColor=black&color=brightgreen)](https://pypi.org/project/micommunity/)
-[![Python](https://img.shields.io/pypi/pyversions/micommunity?label=Python&labelColor=black)](https://pypi.org/project/micommunity/)
 [![Changelog](https://img.shields.io/badge/Changelog-blue?style=flat&logoColor=white)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
