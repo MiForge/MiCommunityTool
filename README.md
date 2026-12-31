@@ -11,6 +11,8 @@
 [![Changelog](https://img.shields.io/badge/Changelog-blue?style=flat&logoColor=white)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](./LICENSE)
 
+**Windows, macOS, Linux, and Termux.**
+
 </div>
 
 ---
